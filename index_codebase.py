@@ -37,7 +37,7 @@ tracking_cursor.execute("""CREATE TABLE IF NOT EXISTS file_index_tracking (
 tracking_conn.commit()
 
 #folders to skip
-SKIP_FOLDERS = {"node_modules", ".git", "dist", "build"}
+SKIP_FOLDERS = {"node_modules", ".git", "dist", "build", ".next", ".cache", "coverage", "venv", ".venv", "__pycache__", "vendor"}
 
 #valid file extensions
 VALID_EXTENSIONS = {".js", ".jsx"}
@@ -137,29 +137,18 @@ def split_long_chunks(chunks):
                 piece_num += 1
     return result
 
-#embedding only these folder
-ABHI_CHORD_PATH = os.getenv("ABHI_CHORD_PATH")
-TARGET_FOLDERS = [
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/src/routes"),
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/src/logic"),
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/src/common"),
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/src/middleware"),
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/src/partners"),
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/src/cron"),
-    os.path.join(ABHI_CHORD_PATH, "packages/backend/migrations"),
-]
+REPO_PATH = os.getenv("REPO_PATH")
 
 #storing all the chunks here
 all_chunks = []
 file_paths = []
-for folder in TARGET_FOLDERS:
-    for root, dirs, files in os.walk(folder):
-        dirs[:] = [d for d in dirs if d not in SKIP_FOLDERS]
-        
-        for file in files:
-            if any(file.endswith(ext) for ext in VALID_EXTENSIONS):
-                full_path = os.path.join(root, file)
-                file_paths.append(full_path)
+for root, dirs, files in os.walk(REPO_PATH):
+    dirs[:] = [d for d in dirs if d not in SKIP_FOLDERS]
+
+    for file in files:
+        if any(file.endswith(ext) for ext in VALID_EXTENSIONS):
+            full_path = os.path.join(root, file)
+            file_paths.append(full_path)
 
 for path in file_paths:
     with open(path, "rb") as f:
@@ -215,11 +204,15 @@ if all_chunks:
     documents = [chunk['content'] for chunk in all_chunks]
     ids = [chunk['id'] for chunk in all_chunks]
     metadatas = [{"file_path":chunk['file_path'], "chunk_index":chunk['chunk_index']} for chunk in all_chunks]
-    #.add required atleast one entry
-    collection.add(
-        documents=documents,
-        ids=ids,
-        metadatas=metadatas
-    )
+
+    #chromadb caps how many documents one .add() call can take (observed limit: 5461)
+    #batch in chunks safely under that so this works regardless of repo size
+    BATCH_SIZE = 4000
+    for i in range(0, len(documents), BATCH_SIZE):
+        collection.add(
+            documents=documents[i:i+BATCH_SIZE],
+            ids=ids[i:i+BATCH_SIZE],
+            metadatas=metadatas[i:i+BATCH_SIZE]
+        )
 else:
     print("No new or changed chunks to add.")

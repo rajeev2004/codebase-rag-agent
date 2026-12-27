@@ -1,6 +1,6 @@
 # Codebase RAG Agent — Progress Log
 
-Building a Retrieval-Augmented Generation (RAG) system to answer questions about the `abhi-chord` codebase using semantic search + LLM.
+Building a Retrieval-Augmented Generation (RAG) system to answer questions about a production codebase using semantic search + LLM.
 
 ---
 
@@ -23,7 +23,7 @@ Building a Retrieval-Augmented Generation (RAG) system to answer questions about
 - Built `split_into_chunks()` using regex to detect function/route/export boundaries
 - Added indentation check to avoid incorrectly splitting nested functions
 - Added comment-pulling logic — comments above functions get included in the right chunk
-- Validated on 2 real files (`claims.js` → 5 chunks, `claimwebhook.js` → 11 chunks) — both structurally correct
+- Validated on 2 real files (5 chunks and 11 chunks) — both structurally correct
 
 **Files:** `test_chunking.py`
 
@@ -31,7 +31,7 @@ Building a Retrieval-Augmented Generation (RAG) system to answer questions about
 
 ## ✅ Phase 3 — Full Indexing Pipeline (Complete)
 
-- Walked through `abhi-chord/packages/backend/src/routes` and `/logic` folders (102 files)
+- Walked through the backend codebase's `src/routes` and `src/logic` folders (102 files)
 - Applied chunking to all files → 1151 total chunks generated
 - Attached metadata to each chunk: `file_path`, `chunk_index`, unique `id`
 - Set up persistent ChromaDB client (`./chroma_db`)
@@ -43,7 +43,7 @@ Building a Retrieval-Augmented Generation (RAG) system to answer questions about
 
 ## ✅ Phase 4 — Retrieval Validation (Complete)
 
-- Queried the stored collection with real question: *"how does soft delete work for activities"*
+- Queried the stored collection with a real question: *"how does soft delete work for activities"*
 - Correctly retrieved the 2 most relevant delete-activity routes as top matches
 - Confirmed semantic search works — found relevant code by MEANING, not just keyword match
 
@@ -75,8 +75,8 @@ Building a Retrieval-Augmented Generation (RAG) system to answer questions about
   - Multi-declarator lines (e.g. `const x = ..., y = ...`) — now correctly flips to "complex" if ANY declarator is a function
   - Boolean literal values (`true`/`false`) — added to the simple-data whitelist
 - Re-indexed routes + logic folders into a new collection (`chroma_db_v2`) → 1815 chunks (vs 1151 with regex) — more precise, granular boundaries
-- Increased `n_results` from 3 to 5 in the RAG agent — fixed cases where the correct answer ranked just outside top-3 among semantically similar files (e.g. diet plan generation question)
-- Verified accuracy on real questions: staffuser deletion, appointment booking, diet plan generation — all returning detailed, correctly-cited, accurate answers
+- Increased `n_results` from 3 to 5 in the RAG agent — fixed cases where the correct answer ranked just outside top-3 among semantically similar files (e.g. a specific plan-generation question)
+- Verified accuracy on real questions covering entity deletion, booking workflows, and plan-generation features — all returning detailed, correctly-cited, accurate answers
 
 **Files:** `index_codebase.py` (rewritten with tree-sitter), `test_treesitter.py` (prototyping/validation)
 
@@ -90,14 +90,14 @@ Building a Retrieval-Augmented Generation (RAG) system to answer questions about
 ## ✅ Phase 8 — Expanded Backend Coverage (Complete)
 
 - Expanded `TARGET_FOLDERS` to include: `common`, `middleware`, `partners`, `cron`, `migrations` (in addition to `routes` and `logic`)
-- Re-indexed into a new collection (`ABHI-CHORD-Full-Backend` in `chroma_db_v2`) → 2283 total chunks (up from 1815)
-- Confirmed migrations folder correctly indexed and retrievable (e.g. `create_patients_table_creation.js` found via debug queries)
+- Re-indexed into a new collection (`full-backend` in `chroma_db_v2`) → 2283 total chunks (up from 1815)
+- Confirmed migrations folder correctly indexed and retrievable (e.g. a specific table-creation migration file found via debug queries)
 
 ### ⚠️ Known Limitation — Phrasing sensitivity in semantic search
 
 Discovered that the SAME underlying question, phrased differently, can retrieve significantly different (and sometimes worse) results:
-- Short/keyword query: `"patients table columns schema"` → correctly ranked the actual table-creation migration file at position 3
-- Longer/conversational query: `"what are all the columns in the patients table schema"` → the SAME file dropped out of top-10 entirely
+- Short/keyword query: `"records table columns schema"` → correctly ranked the actual table-creation migration file at position 3
+- Longer/conversational query: `"what are all the columns in the records table schema"` → the SAME file dropped out of top-10 entirely
 
 This is an inherent characteristic of embedding-based semantic search — longer, natural-language phrasing can dilute the question's embedding, shifting which chunks rank closest. Not a bug in the chunking or retrieval logic itself, but a genuine limitation of the current approach.
 
@@ -112,12 +112,12 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 
 - Added `conversation_history` SQLite table (`session_id`, `question`, `answer`, `timestamp`) to persist conversation context
 - Added `session_id` to frontend (generated per page load via `Date.now()`) and backend request model
-- Built query rewriting step inside `retrieve_chunk` — uses conversation history + new question to produce a standalone, keyword-focused search query BEFORE retrieval. This resolves the Phase 8 "phrasing sensitivity" limitation AND solves the "dangling reference" problem for follow-up questions (e.g. "what about staffusers?")
+- Built query rewriting step inside `retrieve_chunk` — uses conversation history + new question to produce a standalone, keyword-focused search query BEFORE retrieval. This resolves the Phase 8 "phrasing sensitivity" limitation AND solves the "dangling reference" problem for follow-up questions
 - Updated `generate_answer` to include formatted conversation history in its final prompt, so answers stay contextually coherent across turns
 - History is fetched in the API route (outside the LangGraph, before invoking) and passed into agent state as part of the initial invoke; new Q&A pairs are saved back to SQLite after each response
-- Tested successfully: 
+- Tested successfully:
   - Q1: "how does soft delete work for activities?" → correctly identified as a hard delete
-  - Q2: "what about staffusers?" → correctly understood the dangling reference, rewrote it into a standalone query, retrieved `staffuser.js`, and gave a coherent answer consistent with Q1's reasoning
+  - Q2: a follow-up question naming a different entity → correctly understood the dangling reference, rewrote it into a standalone query, retrieved the correct file for that entity, and gave a coherent answer consistent with Q1's reasoning
 
 **Files:** `rag_api.py` (added memory/rewriting logic), `index.html` (added `session_id` to requests)
 
@@ -188,7 +188,7 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 - Added a dedicated re-ranking step using `cross-encoder/ms-marco-MiniLM-L-6-v2` (via `sentence-transformers`) — a model purpose-built for scoring (query, document) pairs jointly, more precise than comparing separately-computed embedding vectors
 - New `rerank_chunks` node inserted between `retrieve_chunk` and `generate_answer`: builds (question, chunk) pairs, scores them with the cross-encoder, sorts by score, keeps top 5
 - Removed premature source deduplication from `retrieve_chunk` (was breaking the parallel chunks/sources/scores alignment needed for `zip()`-based sorting) — deduplication now happens after re-ranking finalizes the top 5
-- Verified empirically with before/after logging: for the "diet plan generation" question, `mealtags.js` moved from rank 7 (by raw embedding distance) to rank 2 (after re-ranking) — concrete proof the cross-encoder performs genuine, independent relevance judgment rather than passing through ChromaDB's original order
+- Verified empirically with before/after logging: for a specific feature-generation question, the correct supporting file moved from rank 7 (by raw embedding distance) to rank 2 (after re-ranking) — concrete proof the cross-encoder performs genuine, independent relevance judgment rather than passing through ChromaDB's original order
 - Fixed a model deprecation issue along the way — `qwen/qwen3.6-27b` was retired by Groq; switched to `openai/gpt-oss-120b` (also free tier)
 
 **Files:** `rag_api.py`
@@ -204,11 +204,11 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 ## ✅ Phase 14 — Hybrid Search (Semantic + Keyword/BM25) (Complete)
 
 - Added BM25 keyword search alongside existing ChromaDB semantic search, addressing the weakness that pure embedding search can be imprecise for exact identifier lookups (specific function/table/variable names)
-- Built a custom code-aware tokenizer: regex-based word extraction, stop-word removal, and camelCase/snake_case splitting (e.g. `processClaimWebhook` → `process`, `claim`, `webhook`) — validated empirically that naive `.split()` tokenization fails to match multi-word identifiers, and that stop words can cause false-positive matches
+- Built a custom code-aware tokenizer: regex-based word extraction, stop-word removal, and camelCase/snake_case splitting (e.g. a camelCase identifier → its constituent words) — validated empirically that naive `.split()` tokenization fails to match multi-word identifiers, and that stop words can cause false-positive matches
 - BM25 index built once at server startup by pulling all chunks from ChromaDB via `collection.get()` — kept in sync automatically since it's rebuilt from whatever ChromaDB currently holds, no separate persistence needed
 - New `bm25_search()` helper function (not a graph node) mirrors the existing re-ranking sort pattern (zip + sorted by score descending)
 - `retrieve_chunk` now combines semantic (top 10) and keyword (top 10) results, deduplicated via a dict keyed by the full formatted chunk string, before passing the combined pool to the existing (unchanged) `rerank_chunks` node
-- Verified with a real test case: "what does processClaimWebhook do" — correctly retrieved the exact function via keyword matching and produced a comprehensive, accurate answer
+- Verified with a real test case: a question naming a specific internal function by its exact identifier — correctly retrieved that function via keyword matching and produced a comprehensive, accurate answer
 
 **Files:** `rag_api.py`
 
@@ -307,7 +307,7 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 - Added `split_long_chunks()` in `index_codebase.py`: any chunk over `CHUNK_SPLIT_THRESHOLD` (2000 chars) gets divided into `SPLIT_PIECE_SIZE` (1500 char) pieces, with `SPLIT_OVERLAP` (300 chars) shared between consecutive pieces so logic isn't severed at a split boundary.
 - Discovered and fixed a critical follow-on bug: continuation pieces (everything after the first piece of a split function) don't contain the function's own name anywhere in their text, making them effectively invisible to both semantic search and BM25 for a query like "what does X do" — only the piece containing the declaration would ever get retrieved.
 - Fixed by prefixing every continuation piece with a `// continuation of: <declaration line>` header, extracted by skipping past any leading comment lines and taking the first 150 characters of genuine code — making every piece of a long function independently searchable by name.
-- Verified with a full re-index (5310 chunks, same count before/after the header change, confirming only the TEXT of continuation pieces changed, not the split logic itself) and a live before/after comparison on `processClaimWebhook`: the answer went from describing roughly half the function (cutting off at the idempotency check) to describing the complete implementation — the stale-event guard, the full transaction, and the rule-engine dispatch, a section never described by any previous answer.
+- Verified with a full re-index (5310 chunks, same count before/after the header change, confirming only the TEXT of continuation pieces changed, not the split logic itself) and a live before/after comparison on one particularly long function: the answer went from describing roughly half the function (cutting off partway through the logic) to describing the complete implementation end-to-end, including a section never described by any previous answer.
 
 **Files:** `index_codebase.py` (added `split_long_chunks`), `rag_api.py` (temporary diagnostic logging, later trimmed)
 
@@ -356,7 +356,7 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 - First full run: 25/47 (53%) fully passed. Investigating the failures surfaced two distinct root causes, neither a RAG quality bug:
   - Several `0/N` (complete-miss) results were Groq **429s** — confirmed directly from `docker logs` after adding the actual exception text to the `generate_answer` except block (previously logged only `"LLM did not produced the result"` with no detail, same class of silent-error bug fixed before in Phase 13).
   - The first 429s looked like a per-minute burst limit; a second, slower-paced re-run instead surfaced Groq's **daily token quota** (`tokens per day (TPD): Limit 200000`) — a ceiling completely separate from the app's own per-IP rate limiter, and one that a single 47-question run (2 LLM calls each) can exhaust on the free tier.
-  - Re-tested `processClaimWebhook` in isolation once Groq had capacity again: produced a complete, accurate answer correctly mentioning all three `must_mention` terms, confirming the original `0/3` was an infrastructure artifact, not a regression in chunk-splitting or retrieval.
+  - Re-tested one specific function in isolation once Groq had capacity again: produced a complete, accurate answer correctly mentioning all three `must_mention` terms, confirming the original `0/3` was an infrastructure artifact, not a regression in chunk-splitting or retrieval.
 - Decided not to force a clean single-sitting re-run of all 47 on the free tier; evaluation is continuing across multiple sessions instead, to stay under the daily quota.
 
 ### Part C — frontend redesign (`index.html`)
@@ -364,7 +364,7 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 - Concept: a "casefile" framing grounded in what the system actually does (retrieve evidence, cite sources) — the LLM's answer renders under a "Finding" heading, sources render as a numbered "Exhibits" list, both using a serif display face reserved for section labels, with a monospace face for everything functional (input, answer prose, code). Code blocks in the answer get an inset paper-toned background to visually separate "quoted from the source" from the model's own prose around it.
 - Added a `PROJECT_NAME` constant (so the wordmark can be swapped for a different codebase this tool is pointed at later) and a time-of-day greeting function that replaces the static tagline with one of two rotating lines per 7 time-of-day buckets.
 
-**Files:** `index.html` (full visual redesign + `PROJECT_NAME`/greeting), `rag_api.py` (added the actual exception text to the `generate_answer` log line), `eval_completeness.json` (new, gitignored — company-specific questions), `eval_completeness_collect.py` (new), `eval_completeness_score.py` (new)
+**Files:** `index.html` (full visual redesign + `PROJECT_NAME`/greeting), `rag_api.py` (added the actual exception text to the `generate_answer` log line), `eval_completeness.json` (new, gitignored — domain-specific questions), `eval_completeness_collect.py` (new), `eval_completeness_score.py` (new)
 
 ### Key learnings
 - A `must_mention` check needs to test for things an LLM can't easily paraphrase around — exact identifiers, constants, literal strings, specific numbers — not descriptions of what the code does in the question-writer's own words, or the check just measures word choice instead of completeness.
@@ -376,3 +376,28 @@ Before searching ChromaDB, use the LLM to rewrite the user's natural-language qu
 - `eval_completeness.json` has 6 questions with only a single `must_mention` term — a weak test on its own; flagged for strengthening with a second literal token per question when picking this back up.
 - The full 47-question completeness eval hasn't completed a clean, quota-unaffected run yet; the 53% first-pass number should not be quoted without the context that several failures are confirmed Groq capacity artifacts, not RAG bugs.
 - Docker group permission issue (Phase 17) and open CORS (`allow_origins=["*"]`) are both still unresolved.
+
+---
+
+## ✅ Phase 21 — Completeness Eval: Clean Run & Root-Cause Analysis (Complete)
+
+- Re-ran the full 47-question completeness eval after Groq's daily quota reset. This run completed with zero `status_code` errors and zero fallback-text answers — the first fully quota-clean execution of the eval.
+- Scored **24/47 (51%)** on strict pass/fail.
+- Rather than taking the aggregate number at face value, individually investigated every complete-miss (`0/N`) result instead of lumping them in with partial near-misses:
+  - **A specific webhook-logging function** — genuine retrieval miss. The model found the migration schema and the function's call sites, but never retrieved the function's own implementation (its internal helper functions never surfaced).
+  - **One specific route handler** — confirmed via direct `grep` against the real source that the route handler is a genuinely empty `try` block. The RAG answer correctly identified this and reported it as dead/placeholder code instead of inventing a plausible-sounding implementation. The eval's `must_mention` term (the expected function name) doesn't exist anywhere in this route — this is a bad eval question, not a RAG failure.
+  - **A mobile-app authentication route** — confirmed via `indexing_tracker.db` that the file was indexed (content hash present, `last_indexed` 2026-11-09). This is a genuine ranking miss, not a missing-index problem: the file's authentication-flow chunk lost the retrieval/re-rank race against near-duplicate flows already implemented elsewhere in the codebase.
+- Adjusting for the one bad eval question, the **true pass rate is 25/47 (53%)**.
+
+**Files reviewed this session:** `eval_completeness_results.json`, `eval_completeness_scored.json` (no code changes yet — `eval_completeness.json`'s bad question still needs fixing)
+
+### Key learnings
+- A `0/N` miss deserves individual investigation before being counted as a RAG failure — it can be a genuine retrieval gap, or the eval question itself can be expecting something that doesn't exist in the real code (as with the dead-code stub route).
+- A file appearing in `indexing_tracker.db` only proves it was chunked and embedded at some point — it says nothing about whether its chunks actually rank in the top 5 for a given query. "Was it indexed" and "did it get retrieved for this specific question" are two different failure points, and need two different checks (SQLite tracker lookup vs. inspecting the raw answer/sources).
+- Questions that ask "does X go through file Y specifically" are harder for a pure content-based hybrid retriever than questions asking "what does X do" — when multiple files implement near-identical logic (three near-identical authentication flows implemented separately across different parts of the codebase), there's no filename-aware signal to break the tie, so content similarity alone can let a correctly-indexed file's chunk lose the ranking race.
+- A model that honestly reports dead/stub code instead of hallucinating a plausible implementation is doing the right thing — the eval's `must_mention` check has to match what the real code can actually produce, not what the question author assumed was there when writing the test.
+
+### ⚠️ Known limitations / next steps
+- Fix `eval_completeness.json`'s dead-stub-route question — replace the expected function-name term with one that matches the real (empty-stub) code, or drop the question.
+- The webhook-function retrieval miss and the authentication-route ranking miss remain open, confirmed-real gaps — not yet fixed. Possible future directions: a lightweight filename-match bonus when a question explicitly names a file path, or widening `n_results` specifically for file-targeted questions.
+- Docker group permission issue (Phase 17) and open CORS (`allow_origins=["*"]`) remain unresolved.
